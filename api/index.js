@@ -21,6 +21,7 @@ const DISTRICTS = [
 
 const SITE_TITLE = "Akdeniz Kent Dergisi";
 const SITE_TAGLINE = "Antalya Bölge, Semt ve Güncel Yaşam Notları";
+const DEFAULT_TARGET_DOMAIN = "https://www.escort.ltd";
 
 function getSiteOrigin(req) {
   const envUrl = (process.env.SITE_URL || "").trim().replace(/\/+$/, "");
@@ -57,27 +58,46 @@ function districtNameBySlug(slug) {
   return found ? found.name : "Antalya";
 }
 
+function resolveTargetDomain(feed) {
+  const raw = (feed && typeof feed.activeDomain === "string" ? feed.activeDomain : "").trim().replace(/\/+$/, "");
+  return /^https?:\/\//i.test(raw) ? raw : DEFAULT_TARGET_DOMAIN;
+}
+
+// Follows 301/302/307/308 redirects across domain switches while preserving x-feed-secret
 async function fetchFeed(params = {}) {
   const baseUrl = (process.env.FEED_API_URL || "").trim();
   const secret = (process.env.FEED_SECRET || "").trim();
-  if (!baseUrl || !secret) return { ok: false, posts: [] };
+  if (!baseUrl || !secret) return { ok: false, activeDomain: DEFAULT_TARGET_DOMAIN, posts: [] };
   const u = new URL(baseUrl);
   if (params.slug) u.searchParams.set("slug", params.slug);
   if (params.limit) u.searchParams.set("limit", String(params.limit));
+
+  let currentUrl = u.toString();
   try {
-    const res = await fetch(u.toString(), {
-      method: "GET",
-      headers: { "x-feed-secret": secret, Accept: "application/json" },
-      signal: AbortSignal.timeout(9000),
-    });
-    if (!res.ok) return { ok: false, status: res.status, posts: [] };
-    return await res.json();
+    for (let hop = 0; hop < 5; hop++) {
+      const res = await fetch(currentUrl, {
+        method: "GET",
+        redirect: "manual",
+        headers: { "x-feed-secret": secret, Accept: "application/json" },
+        signal: AbortSignal.timeout(9000),
+      });
+      if ([301, 302, 303, 307, 308].includes(res.status)) {
+        const loc = res.headers.get("location");
+        if (!loc) break;
+        currentUrl = new URL(loc, currentUrl).toString();
+        continue;
+      }
+      if (!res.ok) return { ok: false, status: res.status, activeDomain: DEFAULT_TARGET_DOMAIN, posts: [] };
+      return await res.json();
+    }
+    return { ok: false, activeDomain: DEFAULT_TARGET_DOMAIN, posts: [] };
   } catch {
-    return { ok: false, posts: [] };
+    return { ok: false, activeDomain: DEFAULT_TARGET_DOMAIN, posts: [] };
   }
 }
 
-function renderLayout({ origin, title, description, canonicalPath, ogType = "website", jsonLd = null, bodyHtml, activeNav = "home" }) {
+function renderLayout({ origin, targetDomain, title, description, canonicalPath, ogType = "website", jsonLd = null, bodyHtml, activeNav = "home" }) {
+  const td = (targetDomain || DEFAULT_TARGET_DOMAIN).replace(/\/+$/, "");
   const canonical = origin + canonicalPath;
   const fullTitle = title.includes(SITE_TITLE) ? title : title + " | " + SITE_TITLE;
   const ldScript = jsonLd ? '<script type="application/ld+json">' + JSON.stringify(jsonLd) + "</script>" : "";
@@ -178,16 +198,16 @@ function renderLayout({ origin, title, description, canonicalPath, ogType = "web
       </nav>
     </div>
     <div class="region-strip"><div class="wrap">
-      <a href="https://www.escort.ltd/">Antalya Escort</a>
-      <a href="https://www.escort.ltd/ilceler/lara">Lara</a>
-      <a href="https://www.escort.ltd/ilceler/konyaalti">Konyaaltı</a>
-      <a href="https://www.escort.ltd/ilceler/muratpasa">Muratpaşa</a>
-      <a href="https://www.escort.ltd/ilceler/kepez">Kepez</a>
-      <a href="https://www.escort.ltd/ilceler/alanya">Alanya</a>
-      <a href="https://www.escort.ltd/ilceler/kemer">Kemer</a>
-      <a href="https://www.escort.ltd/ilceler/belek">Belek</a>
-      <a href="https://www.escort.ltd/ilceler/kundu">Kundu</a>
-      <a href="https://www.escort.ltd/ilceler/side">Side</a>
+      <a href="${escapeHtml(td)}/">Antalya Escort</a>
+      <a href="${escapeHtml(td)}/ilceler/lara">Lara</a>
+      <a href="${escapeHtml(td)}/ilceler/konyaalti">Konyaaltı</a>
+      <a href="${escapeHtml(td)}/ilceler/muratpasa">Muratpaşa</a>
+      <a href="${escapeHtml(td)}/ilceler/kepez">Kepez</a>
+      <a href="${escapeHtml(td)}/ilceler/alanya">Alanya</a>
+      <a href="${escapeHtml(td)}/ilceler/kemer">Kemer</a>
+      <a href="${escapeHtml(td)}/ilceler/belek">Belek</a>
+      <a href="${escapeHtml(td)}/ilceler/kundu">Kundu</a>
+      <a href="${escapeHtml(td)}/ilceler/side">Side</a>
     </div></div>
   </header>
   <main class="wrap">${bodyHtml}</main>
@@ -195,11 +215,11 @@ function renderLayout({ origin, title, description, canonicalPath, ogType = "web
     <div class="footer-grid">
       <div><h4>${SITE_TITLE}</h4><p>Antalya merkez ve 18 ilçede güncel yaşam dinamikleri, doğrudan iletişim kültürü ve semt bazlı bağımsız notları her gün yenileyen yerel dijital dergi.</p></div>
       <div><h4>Antalya Ana Bağlantılar</h4><ul>
-        <li><a href="https://www.escort.ltd/">Antalya Escort İlanları</a></li>
-        <li><a href="https://www.escort.ltd/">Antalya VIP Escort</a></li>
-        <li><a href="https://www.escort.ltd/">Antalya Escort Bayan</a></li>
-        <li><a href="https://www.escort.ltd/ilceler">Antalya 18 İlçe Dizini</a></li>
-        <li><a href="https://www.escort.ltd/blog">Antalya İtimat Blog</a></li>
+        <li><a href="${escapeHtml(td)}/">Antalya Escort İlanları</a></li>
+        <li><a href="${escapeHtml(td)}/">Antalya VIP Escort</a></li>
+        <li><a href="${escapeHtml(td)}/">Antalya Escort Bayan</a></li>
+        <li><a href="${escapeHtml(td)}/ilceler">Antalya 18 İlçe Dizini</a></li>
+        <li><a href="${escapeHtml(td)}/blog">Antalya İtimat Blog</a></li>
       </ul></div>
       <div><h4>Önerilen Yayınlar</h4><ul>
         <li><a href="https://www.makrofinans.com/">MakroFinans Antalya Portalı</a></li>
@@ -263,13 +283,17 @@ module.exports = async function handler(req, res) {
   }
 
   if (route === "bolgeler") {
+    const feed = await fetchFeed({ limit: 1 });
+    const td = resolveTargetDomain(feed);
     const itemsHtml = DISTRICTS.map(
       (d) =>
         '<div class="district-item"><h3>' +
         escapeHtml(d.name) +
         " Escort</h3><p>Öne çıkan semtler: " +
         escapeHtml(d.area) +
-        '</p><a class="read-link" href="https://www.escort.ltd/ilceler/' +
+        '</p><a class="read-link" href="' +
+        escapeHtml(td) +
+        "/ilceler/" +
         escapeHtml(d.slug) +
         '">' +
         escapeHtml(d.name) +
@@ -277,6 +301,7 @@ module.exports = async function handler(req, res) {
     ).join("");
     const html = renderLayout({
       origin,
+      targetDomain: td,
       title: "Antalya 18 İlçe Dizini | " + SITE_TITLE,
       description: "Lara, Konyaaltı, Muratpaşa, Kepez, Alanya, Kemer, Belek, Kundu, Side ve tüm 18 Antalya ilçesi için güncel profil erişim haritası.",
       canonicalPath: "/bolgeler",
@@ -289,12 +314,14 @@ module.exports = async function handler(req, res) {
           "@type": "ListItem",
           position: i + 1,
           name: d.name + " Escort",
-          url: "https://www.escort.ltd/ilceler/" + d.slug,
+          url: td + "/ilceler/" + d.slug,
         })),
       },
       activeNav: "bolgeler",
       bodyHtml:
-        '<section class="hero-card"><span class="kicker">Bölge Dizini</span><h1>Antalya 18 İlçe &amp; Semt Erişim Haritası</h1><p class="lead">Antalya merkezden sahil hattına kadar tüm 18 ilçedeki aktif profillere tek ekrandan ulaşabilirsiniz. Genel liste için <a href="https://www.escort.ltd/">Antalya escort</a> ana sayfasını ziyaret edin.</p></section><section class="district-grid">' +
+        '<section class="hero-card"><span class="kicker">Bölge Dizini</span><h1>Antalya 18 İlçe &amp; Semt Erişim Haritası</h1><p class="lead">Antalya merkezden sahil hattına kadar tüm 18 ilçedeki aktif profillere tek ekrandan ulaşabilirsiniz. Genel liste için <a href="' +
+        escapeHtml(td) +
+        '/">Antalya escort</a> ana sayfasını ziyaret edin.</p></section><section class="district-grid">' +
         itemsHtml +
         "</section>",
     });
@@ -304,9 +331,12 @@ module.exports = async function handler(req, res) {
   }
 
   if (route === "hakkimizda" || route === "gizlilik") {
+    const feed = await fetchFeed({ limit: 1 });
+    const td = resolveTargetDomain(feed);
     const isGiz = route === "gizlilik";
     const html = renderLayout({
       origin,
+      targetDomain: td,
       title: (isGiz ? "Gizlilik ve Yayın İlkeleri" : "Hakkımızda") + " | " + SITE_TITLE,
       description: isGiz
         ? SITE_TITLE + " gizlilik politikası ve +18 bilgilendirme."
@@ -316,12 +346,16 @@ module.exports = async function handler(req, res) {
       bodyHtml: isGiz
         ? '<article class="article-box"><span class="kicker">Yayın İlkeleri</span><h1>Gizlilik Politikası ve +18 Bilgilendirme</h1><div class="article-body"><p>' +
           SITE_TITLE +
-          ', Antalya merkez ve ilçelerine yönelik bağımsız bilgilendirme amaçlı bir dijital dergidir. Üyelik veya ödeme işlemi alınmaz.</p><h2>Güvenli İletişim</h2><p>Antalya genelindeki ilanlarda aracısız iletişim esastır; ön ödeme veya kapora yapılmaması önerilir. Detaylar için <a href="https://www.escort.ltd/gizlilik">Antalya İtimat gizlilik sayfasını</a> inceleyebilirsiniz.</p></div></article>'
+          ', Antalya merkez ve ilçelerine yönelik bağımsız bilgilendirme amaçlı bir dijital dergidir. Üyelik veya ödeme işlemi alınmaz.</p><h2>Güvenli İletişim</h2><p>Antalya genelindeki ilanlarda aracısız iletişim esastır; ön ödeme veya kapora yapılmaması önerilir. Detaylar için <a href="' +
+          escapeHtml(td) +
+          '/gizlilik">Antalya İtimat gizlilik sayfasını</a> inceleyebilirsiniz.</p></div></article>'
         : '<article class="article-box"><span class="kicker">Editoryal</span><h1>' +
           SITE_TITLE +
           " Hakkında</h1><div class=\"article-body\"><p>" +
           SITE_TITLE +
-          ', Antalya\'nın 18 ilçesindeki güncel dinamikleri, doğrudan iletişim kültürünü ve semt bazlı notları sade bir Türkçe ile sunan bağımsız bir bölge yayınıdır.</p><p>Güncel profiller için <a href="https://www.escort.ltd/">Antalya escort ilanları</a> ana dizinine veya <a href="/bolgeler">Antalya 18 ilçe haritamıza</a> göz atabilirsiniz.</p></div></article>',
+          ', Antalya\'nın 18 ilçesindeki güncel dinamikleri, doğrudan iletişim kültürünü ve semt bazlı notları sade bir Türkçe ile sunan bağımsız bir bölge yayınıdır.</p><p>Güncel profiller için <a href="' +
+          escapeHtml(td) +
+          '/">Antalya escort ilanları</a> ana dizinine veya <a href="/bolgeler">Antalya 18 ilçe haritamıza</a> göz atabilirsiniz.</p></div></article>',
     });
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400");
@@ -332,9 +366,11 @@ module.exports = async function handler(req, res) {
     const slug = String((req.query && req.query.slug) || "").trim();
     if (!slug) return res.status(302).setHeader("Location", "/").end();
     const data = await fetchFeed({ slug });
+    const td = resolveTargetDomain(data);
     if (!data || !data.ok || !data.post) {
       const html404 = renderLayout({
         origin,
+        targetDomain: td,
         title: "Yazı Bulunamadı",
         description: "Aradığınız yazı bulunamadı.",
         canonicalPath: "/yazi/" + encodeURIComponent(slug),
@@ -362,13 +398,17 @@ module.exports = async function handler(req, res) {
     const sidebarHtml =
       '<aside class="sidebar">' +
       relatedHtml +
-      '<div class="side-box"><h3>Antalya Hızlı Erişim</h3><ul class="side-list"><li><a href="https://www.escort.ltd/">Antalya Escort İlanları</a></li><li><a href="https://www.escort.ltd/">Antalya VIP Escort</a></li>' +
+      '<div class="side-box"><h3>Antalya Hızlı Erişim</h3><ul class="side-list"><li><a href="' +
+      escapeHtml(td) +
+      '/">Antalya Escort İlanları</a></li><li><a href="' +
+      escapeHtml(td) +
+      '/">Antalya VIP Escort</a></li>' +
       (post.districtSlug
-        ? '<li><a href="https://www.escort.ltd/ilceler/' + escapeHtml(post.districtSlug) + '">' + escapeHtml(districtName) + " Escort Profilleri</a></li>"
+        ? '<li><a href="' + escapeHtml(td) + "/ilceler/" + escapeHtml(post.districtSlug) + '">' + escapeHtml(districtName) + " Escort Profilleri</a></li>"
         : "") +
       '<li><a href="https://www.makrofinans.com/">MakroFinans Antalya</a></li><li><a href="https://www.seninmedyan.org/">Senin Medyan 18 İlçe</a></li></ul></div><div class="side-box"><h3>Diğer İlçeler</h3><div class="pill-cloud">' +
       DISTRICTS.slice(0, 10)
-        .map((d) => '<a href="https://www.escort.ltd/ilceler/' + escapeHtml(d.slug) + '">' + escapeHtml(d.name) + "</a>")
+        .map((d) => '<a href="' + escapeHtml(td) + "/ilceler/" + escapeHtml(d.slug) + '">' + escapeHtml(d.name) + "</a>")
         .join("") +
       "</div></div></aside>";
     const jsonLd = {
@@ -421,6 +461,7 @@ module.exports = async function handler(req, res) {
       "</div>";
     const html = renderLayout({
       origin,
+      targetDomain: td,
       title: post.title,
       description: (post.excerpt || post.title).slice(0, 156),
       canonicalPath,
@@ -436,6 +477,7 @@ module.exports = async function handler(req, res) {
 
   // Default: home
   const feed = await fetchFeed({ limit: 40 });
+  const td = resolveTargetDomain(feed);
   const posts = Array.isArray(feed.posts) ? feed.posts : [];
   const lead = posts[0] || null;
   const rest = posts.slice(1);
@@ -455,7 +497,9 @@ module.exports = async function handler(req, res) {
       ' dk okuma</span></div><a class="btn" href="/yazi/' +
       escapeHtml(lead.slug) +
       '">Yazının Tamamını Oku →</a></section>'
-    : '<section class="hero-card"><span class="kicker">Antalya Bölge &amp; Güncel Yaşam</span><h1>Antalya Merkez ve 18 İlçede Güncel İlan &amp; Doğrudan İletişim Notları</h1><p class="lead">Lara, Konyaaltı, Muratpaşa, Kepez, Alanya, Kemer, Belek, Kundu ve Side başta olmak üzere Antalya\'nın tüm ilçelerinde güncel profiller ve aracısız iletişim kültürü üzerine günlük yazılar.</p><a class="btn" href="https://www.escort.ltd/">Antalya Escort İlanlarını İncele →</a></section>';
+    : '<section class="hero-card"><span class="kicker">Antalya Bölge &amp; Güncel Yaşam</span><h1>Antalya Merkez ve 18 İlçede Güncel İlan &amp; Doğrudan İletişim Notları</h1><p class="lead">Lara, Konyaaltı, Muratpaşa, Kepez, Alanya, Kemer, Belek, Kundu ve Side başta olmak üzere Antalya\'nın tüm ilçelerinde güncel profiller ve aracısız iletişim kültürü üzerine günlük yazılar.</p><a class="btn" href="' +
+      escapeHtml(td) +
+      '/">Antalya Escort İlanlarını İncele →</a></section>';
   const cardsHtml =
     rest.length > 0
       ? rest
@@ -476,15 +520,28 @@ module.exports = async function handler(req, res) {
               '">Devamını Oku →</a></article>'
           )
           .join("")
-      : '<div class="post-card" style="grid-column:1/-1"><h2>Yeni Yayınlar Hazırlanıyor</h2><p>Antalya merkez ve sahil ilçeleri için günlük güncel yazılar düzenli olarak yayınlanmaktadır. Tüm aktif profiller için <a href="https://www.escort.ltd/">Antalya escort</a> ana dizinini inceleyebilirsiniz.</p></div>';
+      : '<div class="post-card" style="grid-column:1/-1"><h2>Yeni Yayınlar Hazırlanıyor</h2><p>Antalya merkez ve sahil ilçeleri için günlük güncel yazılar düzenli olarak yayınlanmaktadır. Tüm aktif profiller için <a href="' +
+        escapeHtml(td) +
+        '/">Antalya escort</a> ana dizinini inceleyebilirsiniz.</p></div>';
   const sidebarHtml =
-    '<aside class="sidebar"><div class="side-box"><h3>Antalya Hızlı Bağlantılar</h3><ul class="side-list"><li><a href="https://www.escort.ltd/"><strong>Antalya Escort</strong> — Güncel İlanlar</a></li><li><a href="https://www.escort.ltd/"><strong>Antalya VIP Escort</strong> Profilleri</a></li><li><a href="https://www.escort.ltd/"><strong>Antalya Escort Bayan</strong> Listesi</a></li><li><a href="https://www.escort.ltd/ilceler">Antalya 18 İlçe Dizini</a></li><li><a href="https://www.escort.ltd/blog">Antalya İtimat Blog</a></li></ul></div><div class="side-box"><h3>Öne Çıkan Bölgeler</h3><div class="pill-cloud">' +
+    '<aside class="sidebar"><div class="side-box"><h3>Antalya Hızlı Bağlantılar</h3><ul class="side-list"><li><a href="' +
+    escapeHtml(td) +
+    '/"><strong>Antalya Escort</strong> — Güncel İlanlar</a></li><li><a href="' +
+    escapeHtml(td) +
+    '/"><strong>Antalya VIP Escort</strong> Profilleri</a></li><li><a href="' +
+    escapeHtml(td) +
+    '/"><strong>Antalya Escort Bayan</strong> Listesi</a></li><li><a href="' +
+    escapeHtml(td) +
+    '/ilceler">Antalya 18 İlçe Dizini</a></li><li><a href="' +
+    escapeHtml(td) +
+    '/blog">Antalya İtimat Blog</a></li></ul></div><div class="side-box"><h3>Öne Çıkan Bölgeler</h3><div class="pill-cloud">' +
     DISTRICTS.slice(0, 12)
-      .map((d) => '<a href="https://www.escort.ltd/ilceler/' + escapeHtml(d.slug) + '">' + escapeHtml(d.name) + " Escort</a>")
+      .map((d) => '<a href="' + escapeHtml(td) + "/ilceler/" + escapeHtml(d.slug) + '">' + escapeHtml(d.name) + " Escort</a>")
       .join("") +
     '</div></div><div class="side-box"><h3>Bölgesel Yayın Ağı</h3><ul class="side-list"><li><a href="https://www.makrofinans.com/">MakroFinans — Antalya Ana Kelimeler</a></li><li><a href="https://www.seninmedyan.org/">Senin Medyan — Antalya 18 İlçe</a></li><li><a href="/bolgeler">Tüm Antalya İlçeleri (18 Bölge)</a></li></ul></div></aside>';
   const html = renderLayout({
     origin,
+    targetDomain: td,
     title: SITE_TITLE + " — Antalya Escort, Semt ve Güncel İlan Notları",
     description: "Antalya merkez ve 18 ilçede güncel escort ilanları, VIP profiller, semt bazlı doğrudan iletişim ve bölge notları her gün yenilenen dijital dergide.",
     canonicalPath: "/",
