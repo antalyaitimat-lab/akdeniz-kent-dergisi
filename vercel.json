@@ -1,0 +1,33 @@
+{
+  "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/api/index?route=home"
+    },
+    {
+      "source": "/yazi/:slug",
+      "destination": "/api/index?route=post&slug=:slug"
+    },
+    {
+      "source": "/bolgeler",
+      "destination": "/api/index?route=bolgeler"
+    },
+    {
+      "source": "/hakkimizda",
+      "destination": "/api/index?route=hakkimizda"
+    },
+    {
+      "source": "/gizlilik",
+      "destination": "/api/index?route=gizlilik"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/index?route=sitemap"
+    },
+    {
+      "source": "/robots.txt",
+      "destination": "/api/index?route=robots"
+    }
+  ]
+}
